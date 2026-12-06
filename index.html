@@ -99,7 +99,7 @@
   <canvas id="outCanvas" style="display:none;"></canvas>
 
   <script>
-    const TARGET_APP_URL = '[https://nyanpey77-glitch.github.io/fx-calendar/?auto_paste=1](https://nyanpey77-glitch.github.io/fx-calendar/?auto_paste=1)';
+    const TARGET_APP_URL = 'https://nyanpey77-glitch.github.io/fx-calendar/?auto_paste=1';
 
     const fileInput = document.getElementById('fileInput');
     const previewArea = document.getElementById('previewArea');
@@ -295,16 +295,14 @@
     }
 
     sendAppBtn.addEventListener('click', () => {
+      statusText.textContent = 'コピーしてFXカレンダーへ移動します...';
       outCanvas.toBlob(async (blob) => {
         try {
           await navigator.clipboard.write([
             new ClipboardItem({ 'image/png': blob })
           ]);
-          statusText.textContent = '画像をコピーしました！FXカレンダーを開きます...';
-        } catch (err) {
-          statusText.textContent = 'FXカレンダーを開きます...';
-        }
-        window.open(TARGET_APP_URL, '_blank');
+        } catch (err) {}
+        window.location.href = TARGET_APP_URL;
       }, 'image/png');
     });
 
