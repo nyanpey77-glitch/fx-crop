@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>カード自動切り抜き</title>
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#1e293b">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background-color: #f1f5f9; color: #0f172a; padding: 16px; padding-bottom: 40px; }
+    header { text-align: center; margin-bottom: 14px; }
+    header h1 { font-size: 1.15rem; color: #1e293b; }
+    .btn-group { margin-bottom: 12px; }
+    button, .file-label {
+      width: 100%; background: #2563eb; color: white; border: none; border-radius: 12px;
+      padding: 15px; font-size: 1rem; font-weight: bold; text-align: center;
+      cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.1); transition: opacity 0.2s;
+    }
+    button:active, .file-label:active { opacity: 0.8; }
+    input[type="file"] { display: none; }
+    .card {
+      background: white; border-radius: 16px; padding: 14px;
+      box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); margin-bottom: 16px;
+    }
+    .preview-area {
+      width: 100%; min-height: 200px; border: 2px dashed #cbd5e1; border-radius: 12px;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      overflow: hidden; background: #e2e8f0; position: relative; padding: 8px;
+    }
+    .preview-area img { max-width: 100%; height: auto; display: block; border-radius: 6px; box-shadow: 0 2px 8px rgba(0,0,0,0.15); }
+    .placeholder { color: #64748b; font-size: 0.9rem; text-align: center; padding: 20px; }
+    .controls { margin-top: 14px; display: none; }
+    .mode-toggle { display: flex; justify-content: center; margin-bottom: 12px; }
+    .btn-toggle {
+      width: auto; background: #e2e8f0; color: #334155; font-size: 0.8rem; padding: 8px 14px; border-radius: 20px; box-shadow: none;
+    }
+    .btn-toggle.active { background: #ef4444; color: white; }
+    .slider-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-size: 0.85rem; }
+    .slider-row input { width: 65%; }
+    .send-btn-wrap { margin-top: 14px; }
+    .btn-send {
+      background: linear-gradient(135deg, #7c3aed, #4f46e5);
+      padding: 15px; font-size: 1rem;
+      box-shadow: 0 4px 10px rgba(79, 70, 229, 0.25);
+    }
+    .action-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+    .btn-save { background: #16a34a; padding: 14px; font-size: 0.95rem; }
+    .btn-share { background: #0284c7; padding: 14px; font-size: 0.95rem; }
+    .status { font-size: 0.85rem; color: #475569; text-align: center; margin-bottom: 10px; }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>✂️ チャートカード自動切り抜き</h1>
+  </header>
+
+  <div class="btn-group">
+    <label class="file-label">
+      🖼️ 画像を選択
+      <input type="file" id="fileInput" accept="image/*">
+    </label>
+  </div>
+
+  <div class="status" id="statusText">スクショを選択してください</div>
+
+  <div class="card">
+    <div class="preview-area" id="previewArea">
+      <div class="placeholder">ここに切り抜き結果が表示されます</div>
+    </div>
+
+    <div class="controls" id="controls">
+      <div class="mode-toggle">
+        <button class="btn-toggle" id="debugBtn">🔍 検出した縁（赤枠）を確認</button>
+      </div>
+      <div class="slider-row">
+        <span>上下の微調整</span>
+        <input type="range" id="padY" min="-80" max="80" value="0">
+      </div>
+      <div class="slider-row">
+        <span>左右の微調整</span>
+        <input type="range" id="padX" min="-50" max="50" value="0">
+      </div>
+
+      <div class="send-btn-wrap">
+        <button class="btn-send" id="sendAppBtn">🚀 コピーしてFXカレンダーへ移動</button>
+      </div>
+
+      <div class="action-btns">
+        <button class="btn-save" id="saveBtn">⬇️ 保存する</button>
+        <button class="btn-share" id="shareBtn">📤 共有する</button>
+      </div>
+    </div>
+  </div>
+
+  <canvas id="workCanvas" style="display:none;"></canvas>
+  <canvas id="outCanvas" style="display:none;"></canvas>
+
+  <script>
+    const TARGET_APP_URL = 'https://nyanpey77.github.io/fx-calendar/?auto_paste=1';
+
+    const fileInput = document.getElementById('fileInput');
+    const previewArea = document.getElementById('previewArea');
+    const statusText = document.getElementById('statusText');
+    const controls = document.getElementById('controls');
+    const padXInput = document.getElementById('padX');
+    const padYInput = document.getElementById('padY');
+    const sendAppBtn = document.getElementById('sendAppBtn');
+    const saveBtn = document.getElementById('saveBtn');
+    const shareBtn = document.getElementById('shareBtn');
+    const debugBtn = document.getElementById('debugBtn');
+    const workCanvas = document.getElementById('workCanvas');
+    const outCanvas = document.getElementById('outCanvas');
+
+    let currentImg = null;
+    let detectedRect = null;
+    let showDebug = false;
+
+    fileInput.addEventListener('change', (e) => {
+      if (e.target.files && e.target.files[0]) loadImageFile(e.target.files[0]);
+    });
+
+    debugBtn.addEventListener('click', () => {
+      showDebug = !showDebug;
+      debugBtn.classList.toggle('active', showDebug);
+      debugBtn.textContent = showDebug ? '✂️ 切り抜き結果に戻す' : '🔍 検出した縁（赤枠）を確認';
+      renderView();
+    });
+
+    padXInput.addEventListener('input', renderView);
+    padYInput.addEventListener('input', renderView);
+
+    function loadImageFile(file) {
+      statusText.textContent = '縁の色を解析中...';
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        const img = new Image();
+        img.onload = () => {
+          currentImg = img;
+          padXInput.value = 0;
+          padYInput.value = 0;
+          showDebug = false;
+          debugBtn.classList.remove('active');
+          debugBtn.textContent = '🔍 検出した縁（赤枠）を確認';
+          detectedRect = detectBlueGrayBorder(img);
+          renderView();
+          controls.style.display = 'block';
+          statusText.textContent = '縁を検出して切り抜きました！';
+        };
+        img.src = event.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function detectBlueGrayBorder(img) {
+      const w = img.width;
+      const h = img.height;
+      workCanvas.width = w;
+      workCanvas.height = h;
+      const ctx = workCanvas.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(img, 0, 0);
+      const data = ctx.getImageData(0, 0, w, h).data;
+
+      const isTargetBorderColor = (x, y) => {
+        const idx = (y * w + x) * 4;
+        const r = data[idx], g = data[idx + 1], b = data[idx + 2];
+        const inRange = (r >= 175 && r <= 235) && (g >= 182 && g <= 240) && (b >= 190 && b <= 246);
+        const isBlueishOrNeutral = (b - r >= -4) && (b - r <= 35);
+        return inRange && isBlueishOrNeutral;
+      };
+
+      const isWhiteBg = (x, y) => {
+        const idx = (y * w + x) * 4;
+        return data[idx] > 246 && data[idx + 1] > 246 && data[idx + 2] > 246;
+      };
+
+      const isHorizontalEdge = (y) => {
+        const xStart = Math.floor(w * 0.16);
+        const xEnd = Math.floor(w * 0.84);
+        const total = xEnd - xStart;
+        let matchCount = 0;
+        let whiteCount = 0;
+        for (let x = xStart; x < xEnd; x++) {
+          if (isTargetBorderColor(x, y)) matchCount++;
+          else if (isWhiteBg(x, y)) whiteCount++;
+        }
+        return (matchCount / total) > 0.82 && (whiteCount / total) < 0.12;
+      };
+
+      const isVerticalEdge = (x, yStart, yEnd) => {
+        const total = yEnd - yStart;
+        if (total <= 0) return false;
+        let matchCount = 0;
+        let whiteCount = 0;
+        for (let y = yStart; y < yEnd; y++) {
+          if (isTargetBorderColor(x, y)) matchCount++;
+          else if (isWhiteBg(x, y)) whiteCount++;
+        }
+        return (matchCount / total) > 0.75 && (whiteCount / total) < 0.15;
+      };
+
+      const centerY = Math.floor(h * 0.48);
+      let topY = null;
+      for (let y = centerY; y > Math.floor(h * 0.08); y--) {
+        if (isHorizontalEdge(y)) {
+          while (y > 0 && isHorizontalEdge(y - 1)) y--;
+          topY = y;
+          break;
+        }
+      }
+
+      let bottomY = null;
+      for (let y = centerY; y < Math.floor(h * 0.90); y++) {
+        if (isHorizontalEdge(y)) {
+          while (y < h - 1 && isHorizontalEdge(y + 1)) y++;
+          bottomY = y;
+          break;
+        }
+      }
+
+      if (topY === null) topY = Math.floor(h * 0.15);
+      if (bottomY === null) bottomY = Math.floor(h * 0.80);
+
+      const vStart = topY + 25;
+      const vEnd = bottomY - 25;
+
+      let leftX = null;
+      for (let x = Math.floor(w * 0.16); x > 2; x--) {
+        if (isVerticalEdge(x, vStart, vEnd)) {
+          while (x > 0 && isVerticalEdge(x - 1, vStart, vEnd)) x--;
+          leftX = x;
+          break;
+        }
+      }
+
+      let rightX = null;
+      for (let x = Math.floor(w * 0.84); x < w - 2; x++) {
+        if (isVerticalEdge(x, vStart, vEnd)) {
+          while (x < w - 1 && isVerticalEdge(x + 1, vStart, vEnd)) x++;
+          rightX = x;
+          break;
+        }
+      }
+
+      if (leftX === null) leftX = Math.floor(w * 0.08);
+      if (rightX === null) rightX = Math.floor(w * 0.92);
+
+      return {
+        x: Math.max(0, leftX - 1),
+        y: Math.max(0, topY - 1),
+        width: Math.min(w, (rightX - leftX) + 2),
+        height: Math.min(h, (bottomY - topY) + 2)
+      };
+    }
+
+    function getAdjustedRect() {
+      const px = parseInt(padXInput.value, 10);
+      const py = parseInt(padYInput.value, 10);
+      const sx = Math.max(0, detectedRect.x - px);
+      const sy = Math.max(0, detectedRect.y - py);
+      const sw = Math.min(currentImg.width - sx, detectedRect.width + px * 2);
+      const sh = Math.min(currentImg.height - sy, detectedRect.height + py * 2);
+      return { sx, sy, sw, sh };
+    }
+
+    function renderView() {
+      if (!currentImg || !detectedRect) return;
+      const { sx, sy, sw, sh } = getAdjustedRect();
+
+      outCanvas.width = sw;
+      outCanvas.height = sh;
+      const outCtx = outCanvas.getContext('2d');
+      outCtx.drawImage(currentImg, sx, sy, sw, sh, 0, 0, sw, sh);
+
+      previewArea.innerHTML = '';
+      const resultImg = document.createElement('img');
+
+      if (showDebug) {
+        const debugCanvas = document.createElement('canvas');
+        debugCanvas.width = currentImg.width;
+        debugCanvas.height = currentImg.height;
+        const dCtx = debugCanvas.getContext('2d');
+        dCtx.drawImage(currentImg, 0, 0);
+        dCtx.strokeStyle = '#ef4444';
+        dCtx.lineWidth = Math.max(4, Math.floor(currentImg.width * 0.008));
+        dCtx.strokeRect(sx, sy, sw, sh);
+        resultImg.src = debugCanvas.toDataURL('image/png');
+      } else {
+        resultImg.src = outCanvas.toDataURL('image/png');
+      }
+
+      previewArea.appendChild(resultImg);
+    }
+
+    sendAppBtn.addEventListener('click', () => {
+      outCanvas.toBlob(async (blob) => {
+        try {
+          await navigator.clipboard.write([
+            new ClipboardItem({ 'image/png': blob })
+          ]);
+          statusText.textContent = '画像をコピーしました！FXカレンダーを開きます...';
+        } catch (err) {
+          statusText.textContent = 'FXカレンダーを開きます...';
+        }
+        window.open(TARGET_APP_URL, '_blank');
+      }, 'image/png');
+    });
+
+    saveBtn.addEventListener('click', () => {
+      const link = document.createElement('a');
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+      link.download = `card_${timestamp}.png`;
+      link.href = outCanvas.toDataURL('image/png');
+      link.click();
+    });
+
+    shareBtn.addEventListener('click', () => {
+      outCanvas.toBlob(async (blob) => {
+        const file = new File([blob], 'cropped_card.png', { type: 'image/png' });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          try {
+            await navigator.share({ files: [file], title: '切り抜き画像' });
+          } catch (err) {}
+        } else {
+          alert('このブラウザでは直接共有に対応していません。「保存する」をご利用ください。');
+        }
+      });
+    });
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('sw.js').catch(() => {});
+    }
+  </script>
+</body>
+</html>
