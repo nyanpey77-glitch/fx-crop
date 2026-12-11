@@ -77,11 +77,11 @@
       </div>
       <div class="slider-row">
         <span>上下の微調整</span>
-        <input type="range" id="padY" min="-80" max="80" value="0">
+        <input type="range" id="padY" min="-150" max="150" value="0">
       </div>
       <div class="slider-row">
         <span>左右の微調整</span>
-        <input type="range" id="padX" min="-50" max="50" value="0">
+        <input type="range" id="padX" min="-80" max="80" value="0">
       </div>
 
       <div class="send-btn-wrap">
@@ -133,7 +133,7 @@
     padYInput.addEventListener('input', renderView);
 
     function loadImageFile(file) {
-      statusText.textContent = '縁の色を解析中...';
+      statusText.textContent = '緑の枠線を解析中...';
       const reader = new FileReader();
       reader.onload = (event) => {
         const img = new Image();
@@ -144,17 +144,17 @@
           showDebug = false;
           debugBtn.classList.remove('active');
           debugBtn.textContent = '🔍 検出した縁（赤枠）を確認';
-          detectedRect = detectBlueGrayBorder(img);
+          detectedRect = detectGreenBorder(img);
           renderView();
           controls.style.display = 'block';
-          statusText.textContent = '縁を検出して切り抜きました！';
+          statusText.textContent = '緑枠を検出して切り抜きました！';
         };
         img.src = event.target.result;
       };
       reader.readAsDataURL(file);
     }
 
-    function detectBlueGrayBorder(img) {
+    function detectGreenBorder(img) {
       const w = img.width;
       const h = img.height;
       workCanvas.width = w;
@@ -163,82 +163,39 @@
       ctx.drawImage(img, 0, 0);
       const data = ctx.getImageData(0, 0, w, h).data;
 
-      const isTargetBorderColor = (x, y) => {
+      // 緑枠線（#2D9654 や #16A34A、およびアンチエイリアスで薄くなった緑線）の判定
+      const isGreenBorderPixel = (x, y) => {
         const idx = (y * w + x) * 4;
         const r = data[idx], g = data[idx + 1], b = data[idx + 2];
-        const inRange = (r >= 175 && r <= 235) && (g >= 182 && g <= 240) && (b >= 190 && b <= 246);
-        const isBlueishOrNeutral = (b - r >= -4) && (b - r <= 35);
-        return inRange && isBlueishOrNeutral;
+        // 背景の淡い緑(#F0FDF4: r=240,g=253,b=244)は除外し、枠線の緑成分が明確なピクセルのみ拾う
+        const isNotPaleBg = !(r > 225 && g > 240 && b > 225);
+        return isNotPaleBg && (g - r >= 18) && (g - b >= 10) && (g >= 95 && g <= 235);
       };
 
-      const isWhiteBg = (x, y) => {
-        const idx = (y * w + x) * 4;
-        return data[idx] > 246 && data[idx + 1] > 246 && data[idx + 2] > 246;
-      };
-
-      const isHorizontalEdge = (y) => {
-        const xStart = Math.floor(w * 0.16);
-        const xEnd = Math.floor(w * 0.84);
-        const total = xEnd - xStart;
-        let matchCount = 0;
-        let whiteCount = 0;
-        for (let x = xStart; x < xEnd; x++) {
-          if (isTargetBorderColor(x, y)) matchCount++;
-          else if (isWhiteBg(x, y)) whiteCount++;
-        }
-        return (matchCount / total) > 0.82 && (whiteCount / total) < 0.12;
-      };
-
-      const isVerticalEdge = (x, yStart, yEnd) => {
-        const total = yEnd - yStart;
-        if (total <= 0) return false;
-        let matchCount = 0;
-        let whiteCount = 0;
-        for (let y = yStart; y < yEnd; y++) {
-          if (isTargetBorderColor(x, y)) matchCount++;
-          else if (isWhiteBg(x, y)) whiteCount++;
-        }
-        return (matchCount / total) > 0.75 && (whiteCount / total) < 0.15;
-      };
-
-      const centerY = Math.floor(h * 0.48);
-      let topY = null;
-      for (let y = centerY; y > Math.floor(h * 0.08); y--) {
-        if (isHorizontalEdge(y)) {
-          while (y > 0 && isHorizontalEdge(y - 1)) y--;
-          topY = y;
-          break;
-        }
-      }
-
-      let bottomY = null;
-      for (let y = centerY; y < Math.floor(h * 0.90); y++) {
-        if (isHorizontalEdge(y)) {
-          while (y < h - 1 && isHorizontalEdge(y + 1)) y++;
-          bottomY = y;
-          break;
-        }
-      }
-
-      if (topY === null) topY = Math.floor(h * 0.15);
-      if (bottomY === null) bottomY = Math.floor(h * 0.80);
-
-      const vStart = topY + 25;
-      const vEnd = bottomY - 25;
+      // 1. まず左右の緑の縦線（X座標）を画像中央帯で検出する
+      const scanYStart = Math.floor(h * 0.25);
+      const scanYEnd = Math.floor(h * 0.75);
+      const scanHeight = scanYEnd - scanYStart;
 
       let leftX = null;
-      for (let x = Math.floor(w * 0.16); x > 2; x--) {
-        if (isVerticalEdge(x, vStart, vEnd)) {
-          while (x > 0 && isVerticalEdge(x - 1, vStart, vEnd)) x--;
+      for (let x = 4; x < Math.floor(w * 0.25); x++) {
+        let count = 0;
+        for (let y = scanYStart; y < scanYEnd; y++) {
+          if (isGreenBorderPixel(x, y)) count++;
+        }
+        if (count / scanHeight > 0.45) {
           leftX = x;
           break;
         }
       }
 
       let rightX = null;
-      for (let x = Math.floor(w * 0.84); x < w - 2; x++) {
-        if (isVerticalEdge(x, vStart, vEnd)) {
-          while (x < w - 1 && isVerticalEdge(x + 1, vStart, vEnd)) x++;
+      for (let x = w - 5; x > Math.floor(w * 0.75); x--) {
+        let count = 0;
+        for (let y = scanYStart; y < scanYEnd; y++) {
+          if (isGreenBorderPixel(x, y)) count++;
+        }
+        if (count / scanHeight > 0.45) {
           rightX = x;
           break;
         }
@@ -247,11 +204,52 @@
       if (leftX === null) leftX = Math.floor(w * 0.08);
       if (rightX === null) rightX = Math.floor(w * 0.92);
 
+      // 2. 検出した左右枠の内側（角丸を除いた中央80%幅）で上下の緑の横線（Y座標）を検出する
+      const innerLeft = leftX + Math.floor((rightX - leftX) * 0.12);
+      const innerRight = rightX - Math.floor((rightX - leftX) * 0.12);
+      const innerWidth = Math.max(1, innerRight - innerLeft);
+
+      const isGreenHorizontalLine = (y) => {
+        let count = 0;
+        for (let x = innerLeft; x < innerRight; x++) {
+          if (isGreenBorderPixel(x, y)) count++;
+        }
+        return (count / innerWidth) > 0.65;
+      };
+
+      // 上辺：画面上部（5%）から下に向かって最初の緑の横線を探す
+      let topY = null;
+      for (let y = Math.floor(h * 0.05); y < Math.floor(h * 0.50); y++) {
+        if (isGreenHorizontalLine(y)) {
+          topY = y;
+          break;
+        }
+      }
+
+      // 下辺：画面下部（95%）から上に向かって最初の緑の横線を探す
+      let bottomY = null;
+      for (let y = Math.floor(h * 0.95); y > Math.floor(h * 0.40); y--) {
+        if (isGreenHorizontalLine(y)) {
+          bottomY = y;
+          break;
+        }
+      }
+
+      if (topY === null) topY = Math.floor(h * 0.20);
+      if (bottomY === null) bottomY = Math.floor(h * 0.80);
+
+      // 緑枠線の外側2px余裕を持たせて切り抜く
+      const margin = 2;
+      const finalX = Math.max(0, leftX - margin);
+      const finalY = Math.max(0, topY - margin);
+      const finalW = Math.min(w - finalX, (rightX - leftX) + margin * 2 + 1);
+      const finalH = Math.min(h - finalY, (bottomY - topY) + margin * 2 + 1);
+
       return {
-        x: Math.max(0, leftX - 1),
-        y: Math.max(0, topY - 1),
-        width: Math.min(w, (rightX - leftX) + 2),
-        height: Math.min(h, (bottomY - topY) + 2)
+        x: finalX,
+        y: finalY,
+        width: finalW,
+        height: finalH
       };
     }
 
