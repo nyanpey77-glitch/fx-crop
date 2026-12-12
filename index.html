@@ -39,13 +39,7 @@
     .btn-toggle.active { background: #ef4444; color: white; }
     .slider-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-size: 0.85rem; }
     .slider-row input { width: 65%; }
-    .send-btn-wrap { margin-top: 14px; }
-    .btn-send {
-      background: linear-gradient(135deg, #7c3aed, #4f46e5);
-      padding: 15px; font-size: 1rem;
-      box-shadow: 0 4px 10px rgba(79, 70, 229, 0.25);
-    }
-    .action-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+    .action-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
     .btn-save { background: #16a34a; padding: 14px; font-size: 0.95rem; }
     .btn-share { background: #0284c7; padding: 14px; font-size: 0.95rem; }
     .status { font-size: 0.85rem; color: #475569; text-align: center; margin-bottom: 10px; }
@@ -84,10 +78,6 @@
         <input type="range" id="padX" min="-80" max="80" value="0">
       </div>
 
-      <div class="send-btn-wrap">
-        <button class="btn-send" id="sendAppBtn">🚀 コピーしてFXカレンダーへ移動</button>
-      </div>
-
       <div class="action-btns">
         <button class="btn-save" id="saveBtn">⬇️ 保存する</button>
         <button class="btn-share" id="shareBtn">📤 共有する</button>
@@ -99,15 +89,12 @@
   <canvas id="outCanvas" style="display:none;"></canvas>
 
   <script>
-    const TARGET_APP_URL = 'https://nyanpey77-glitch.github.io/fx-calendar/?auto_paste=1';
-
     const fileInput = document.getElementById('fileInput');
     const previewArea = document.getElementById('previewArea');
     const statusText = document.getElementById('statusText');
     const controls = document.getElementById('controls');
     const padXInput = document.getElementById('padX');
     const padYInput = document.getElementById('padY');
-    const sendAppBtn = document.getElementById('sendAppBtn');
     const saveBtn = document.getElementById('saveBtn');
     const shareBtn = document.getElementById('shareBtn');
     const debugBtn = document.getElementById('debugBtn');
@@ -163,16 +150,13 @@
       ctx.drawImage(img, 0, 0);
       const data = ctx.getImageData(0, 0, w, h).data;
 
-      // 緑枠線（#2D9654 や #16A34A、およびアンチエイリアスで薄くなった緑線）の判定
       const isGreenBorderPixel = (x, y) => {
         const idx = (y * w + x) * 4;
         const r = data[idx], g = data[idx + 1], b = data[idx + 2];
-        // 背景の淡い緑(#F0FDF4: r=240,g=253,b=244)は除外し、枠線の緑成分が明確なピクセルのみ拾う
         const isNotPaleBg = !(r > 225 && g > 240 && b > 225);
         return isNotPaleBg && (g - r >= 18) && (g - b >= 10) && (g >= 95 && g <= 235);
       };
 
-      // 1. まず左右の緑の縦線（X座標）を画像中央帯で検出する
       const scanYStart = Math.floor(h * 0.25);
       const scanYEnd = Math.floor(h * 0.75);
       const scanHeight = scanYEnd - scanYStart;
@@ -204,7 +188,6 @@
       if (leftX === null) leftX = Math.floor(w * 0.08);
       if (rightX === null) rightX = Math.floor(w * 0.92);
 
-      // 2. 検出した左右枠の内側（角丸を除いた中央80%幅）で上下の緑の横線（Y座標）を検出する
       const innerLeft = leftX + Math.floor((rightX - leftX) * 0.12);
       const innerRight = rightX - Math.floor((rightX - leftX) * 0.12);
       const innerWidth = Math.max(1, innerRight - innerLeft);
@@ -217,7 +200,6 @@
         return (count / innerWidth) > 0.65;
       };
 
-      // 上辺：画面上部（5%）から下に向かって最初の緑の横線を探す
       let topY = null;
       for (let y = Math.floor(h * 0.05); y < Math.floor(h * 0.50); y++) {
         if (isGreenHorizontalLine(y)) {
@@ -226,7 +208,6 @@
         }
       }
 
-      // 下辺：画面下部（95%）から上に向かって最初の緑の横線を探す
       let bottomY = null;
       for (let y = Math.floor(h * 0.95); y > Math.floor(h * 0.40); y--) {
         if (isGreenHorizontalLine(y)) {
@@ -238,7 +219,6 @@
       if (topY === null) topY = Math.floor(h * 0.20);
       if (bottomY === null) bottomY = Math.floor(h * 0.80);
 
-      // 緑枠線の外側2px余裕を持たせて切り抜く
       const margin = 2;
       const finalX = Math.max(0, leftX - margin);
       const finalY = Math.max(0, topY - margin);
@@ -291,18 +271,6 @@
 
       previewArea.appendChild(resultImg);
     }
-
-    sendAppBtn.addEventListener('click', () => {
-      statusText.textContent = 'コピーしてFXカレンダーへ移動します...';
-      outCanvas.toBlob(async (blob) => {
-        try {
-          await navigator.clipboard.write([
-            new ClipboardItem({ 'image/png': blob })
-          ]);
-        } catch (err) {}
-        window.location.href = TARGET_APP_URL;
-      }, 'image/png');
-    });
 
     saveBtn.addEventListener('click', () => {
       const link = document.createElement('a');
