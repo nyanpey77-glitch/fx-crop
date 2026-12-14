@@ -126,7 +126,7 @@
     padYInput.addEventListener('input', renderView);
 
     function loadImageFile(file) {
-      statusText.textContent = '緑の枠線を解析中...';
+      statusText.textContent = 'カード枠線 (#CBD5E1) を解析中...';
       const reader = new FileReader();
       reader.onload = (event) => {
         const img = new Image();
@@ -137,17 +137,17 @@
           showDebug = false;
           debugBtn.classList.remove('active');
           debugBtn.textContent = '🔍 検出した縁（赤枠）を確認';
-          detectedRect = detectGreenBorder(img);
+          detectedRect = detectCardBorder(img);
           renderView();
           controls.style.display = 'block';
-          statusText.textContent = '緑枠を検出して切り抜きました！';
+          statusText.textContent = 'カード枠を検出して切り抜きました！';
         };
         img.src = event.target.result;
       };
       reader.readAsDataURL(file);
     }
 
-    function detectGreenBorder(img) {
+    function detectCardBorder(img) {
       const w = img.width;
       const h = img.height;
       workCanvas.width = w;
@@ -156,24 +156,32 @@
       ctx.drawImage(img, 0, 0);
       const data = ctx.getImageData(0, 0, w, h).data;
 
-      const isGreenBorderPixel = (x, y) => {
+      // #CBD5E1 = RGB(203, 213, 225) とその圧縮・アンチエイリアス近似色を判定
+      const isTargetBorderPixel = (x, y) => {
         const idx = (y * w + x) * 4;
         const r = data[idx], g = data[idx + 1], b = data[idx + 2];
-        const isNotPaleBg = !(r > 225 && g > 240 && b > 225);
-        return isNotPaleBg && (g - r >= 18) && (g - b >= 10) && (g >= 95 && g <= 235);
+        // 純白背景や薄いグレー背景(#F8FAFC / #F1F5F9)を除外
+        if (r > 235 && g > 240 && b > 245) return false;
+        // #CBD5E1 (203, 213, 225) からの色差チェック（許容誤差 ±22）
+        const dr = Math.abs(r - 203);
+        const dg = Math.abs(g - 213);
+        const db = Math.abs(b - 225);
+        // 青みがかったスレートグレー特性 (b >= g >= r - 2) も確認
+        return (dr <= 22 && dg <= 22 && db <= 22) && (b >= r + 6);
       };
 
-      const scanYStart = Math.floor(h * 0.25);
-      const scanYEnd = Math.floor(h * 0.75);
+      // 1. 左右の縦枠線を検出（カード中央帯 Y: 30%〜65% を走査）
+      const scanYStart = Math.floor(h * 0.30);
+      const scanYEnd = Math.floor(h * 0.65);
       const scanHeight = scanYEnd - scanYStart;
 
       let leftX = null;
       for (let x = 4; x < Math.floor(w * 0.25); x++) {
         let count = 0;
         for (let y = scanYStart; y < scanYEnd; y++) {
-          if (isGreenBorderPixel(x, y)) count++;
+          if (isTargetBorderPixel(x, y)) count++;
         }
-        if (count / scanHeight > 0.45) {
+        if (count / scanHeight > 0.55) {
           leftX = x;
           break;
         }
@@ -183,9 +191,9 @@
       for (let x = w - 5; x > Math.floor(w * 0.75); x--) {
         let count = 0;
         for (let y = scanYStart; y < scanYEnd; y++) {
-          if (isGreenBorderPixel(x, y)) count++;
+          if (isTargetBorderPixel(x, y)) count++;
         }
-        if (count / scanHeight > 0.45) {
+        if (count / scanHeight > 0.55) {
           rightX = x;
           break;
         }
@@ -194,38 +202,45 @@
       if (leftX === null) leftX = Math.floor(w * 0.08);
       if (rightX === null) rightX = Math.floor(w * 0.92);
 
-      const innerLeft = leftX + Math.floor((rightX - leftX) * 0.12);
-      const innerRight = rightX - Math.floor((rightX - leftX) * 0.12);
+      // 角丸を避けた内側区間
+      const innerLeft = leftX + Math.floor((rightX - leftX) * 0.10);
+      const innerRight = rightX - Math.floor((rightX - leftX) * 0.10);
       const innerWidth = Math.max(1, innerRight - innerLeft);
 
-      const isGreenHorizontalLine = (y) => {
+      const isHorizontalBorderLine = (y) => {
         let count = 0;
         for (let x = innerLeft; x < innerRight; x++) {
-          if (isGreenBorderPixel(x, y)) count++;
+          if (isTargetBorderPixel(x, y)) count++;
         }
-        return (count / innerWidth) > 0.65;
+        return (count / innerWidth) > 0.72;
       };
 
+      // 2. 上枠線を検出（ヘッダー下 Y: 12%〜40% を上から走査）
       let topY = null;
-      for (let y = Math.floor(h * 0.05); y < Math.floor(h * 0.50); y++) {
-        if (isGreenHorizontalLine(y)) {
+      for (let y = Math.floor(h * 0.12); y < Math.floor(h * 0.40); y++) {
+        if (isHorizontalBorderLine(y)) {
           topY = y;
           break;
         }
       }
 
+      // 3. 下枠線を検出（返信ボタンより上 Y: 55%〜82% を上から走査し、カード底辺の枠線を捉える）
       let bottomY = null;
-      for (let y = Math.floor(h * 0.95); y > Math.floor(h * 0.40); y--) {
-        if (isGreenHorizontalLine(y)) {
+      for (let y = Math.floor(h * 0.82); y > Math.floor(h * 0.50); y--) {
+        if (isHorizontalBorderLine(y)) {
+          // 枠線の太さ分（数px）下に移動して外側を捉える
+          while (y + 1 < h && isHorizontalBorderLine(y + 1)) {
+            y++;
+          }
           bottomY = y;
           break;
         }
       }
 
-      if (topY === null) topY = Math.floor(h * 0.20);
-      if (bottomY === null) bottomY = Math.floor(h * 0.80);
+      if (topY === null) topY = Math.floor(h * 0.22);
+      if (bottomY === null) bottomY = Math.floor(h * 0.72);
 
-      const margin = 2;
+      const margin = 1;
       const finalX = Math.max(0, leftX - margin);
       const finalY = Math.max(0, topY - margin);
       const finalW = Math.min(w - finalX, (rightX - leftX) + margin * 2 + 1);
