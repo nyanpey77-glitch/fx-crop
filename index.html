@@ -43,8 +43,9 @@
       width: auto; background: #e2e8f0; color: #334155; font-size: 0.8rem; padding: 8px 14px; border-radius: 20px; box-shadow: none;
     }
     .btn-toggle.active { background: #ef4444; color: white; }
-    .slider-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-size: 0.85rem; }
-    .slider-row input { width: 65%; }
+    .slider-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; font-size: 0.85rem; }
+    .slider-row span { width: 34%; }
+    .slider-row input { width: 64%; }
     .action-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
     .btn-save { background: #16a34a; padding: 14px; font-size: 0.95rem; }
     .btn-share { background: #0284c7; padding: 14px; font-size: 0.95rem; }
@@ -76,12 +77,12 @@
         <button class="btn-toggle" id="debugBtn">🔍 検出した縁（赤枠）を確認</button>
       </div>
       <div class="slider-row">
-        <span>上下の微調整</span>
-        <input type="range" id="padY" min="-150" max="150" value="0">
+        <span>上下の余白調整</span>
+        <input type="range" id="padY" min="-300" max="300" value="0">
       </div>
       <div class="slider-row">
-        <span>左右の微調整</span>
-        <input type="range" id="padX" min="-80" max="80" value="0">
+        <span>左右の余白調整</span>
+        <input type="range" id="padX" min="-150" max="150" value="0">
       </div>
 
       <div class="action-btns">
@@ -140,7 +141,7 @@
           detectedRect = detectCardBorder(img);
           renderView();
           controls.style.display = 'block';
-          statusText.textContent = 'カード枠を検出して切り抜きました！';
+          statusText.textContent = 'カード枠（#CBD5E1）を検出して切り抜きました！';
         };
         img.src = event.target.result;
       };
@@ -156,21 +157,17 @@
       ctx.drawImage(img, 0, 0);
       const data = ctx.getImageData(0, 0, w, h).data;
 
-      // #CBD5E1 = RGB(203, 213, 225) とその圧縮・アンチエイリアス近似色を判定
+      // #CBD5E1 = RGB(203, 213, 225) と近似グレーを判定
       const isTargetBorderPixel = (x, y) => {
         const idx = (y * w + x) * 4;
         const r = data[idx], g = data[idx + 1], b = data[idx + 2];
-        // 純白背景や薄いグレー背景(#F8FAFC / #F1F5F9)を除外
         if (r > 235 && g > 240 && b > 245) return false;
-        // #CBD5E1 (203, 213, 225) からの色差チェック（許容誤差 ±22）
         const dr = Math.abs(r - 203);
         const dg = Math.abs(g - 213);
         const db = Math.abs(b - 225);
-        // 青みがかったスレートグレー特性 (b >= g >= r - 2) も確認
         return (dr <= 22 && dg <= 22 && db <= 22) && (b >= r + 6);
       };
 
-      // 1. 左右の縦枠線を検出（カード中央帯 Y: 30%〜65% を走査）
       const scanYStart = Math.floor(h * 0.30);
       const scanYEnd = Math.floor(h * 0.65);
       const scanHeight = scanYEnd - scanYStart;
@@ -202,7 +199,6 @@
       if (leftX === null) leftX = Math.floor(w * 0.08);
       if (rightX === null) rightX = Math.floor(w * 0.92);
 
-      // 角丸を避けた内側区間
       const innerLeft = leftX + Math.floor((rightX - leftX) * 0.10);
       const innerRight = rightX - Math.floor((rightX - leftX) * 0.10);
       const innerWidth = Math.max(1, innerRight - innerLeft);
@@ -215,7 +211,6 @@
         return (count / innerWidth) > 0.72;
       };
 
-      // 2. 上枠線を検出（ヘッダー下 Y: 12%〜40% を上から走査）
       let topY = null;
       for (let y = Math.floor(h * 0.12); y < Math.floor(h * 0.40); y++) {
         if (isHorizontalBorderLine(y)) {
@@ -224,11 +219,9 @@
         }
       }
 
-      // 3. 下枠線を検出（返信ボタンより上 Y: 55%〜82% を上から走査し、カード底辺の枠線を捉える）
       let bottomY = null;
       for (let y = Math.floor(h * 0.82); y > Math.floor(h * 0.50); y--) {
         if (isHorizontalBorderLine(y)) {
-          // 枠線の太さ分（数px）下に移動して外側を捉える
           while (y + 1 < h && isHorizontalBorderLine(y + 1)) {
             y++;
           }
@@ -240,11 +233,14 @@
       if (topY === null) topY = Math.floor(h * 0.22);
       if (bottomY === null) bottomY = Math.floor(h * 0.72);
 
-      const margin = 1;
-      const finalX = Math.max(0, leftX - margin);
-      const finalY = Math.max(0, topY - margin);
-      const finalW = Math.min(w - finalX, (rightX - leftX) + margin * 2 + 1);
-      const finalH = Math.min(h - finalY, (bottomY - topY) + margin * 2 + 1);
+      // 枠線（#CBD5E1）の外側に余裕を持たせる（画像幅の約1.8%相当、最低16px）
+      const extraMarginX = Math.max(16, Math.round(w * 0.018));
+      const extraMarginY = Math.max(18, Math.round(h * 0.010));
+
+      const finalX = Math.max(0, leftX - extraMarginX);
+      const finalY = Math.max(0, topY - extraMarginY);
+      const finalW = Math.min(w - finalX, (rightX - leftX) + extraMarginX * 2 + 1);
+      const finalH = Math.min(h - finalY, (bottomY - topY) + extraMarginY * 2 + 1);
 
       return {
         x: finalX,
