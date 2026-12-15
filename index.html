@@ -127,7 +127,7 @@
     padYInput.addEventListener('input', renderView);
 
     function loadImageFile(file) {
-      statusText.textContent = 'カード枠線 (#CBD5E1) を解析中...';
+      statusText.textContent = 'カード枠線 (#CBD5E1 / #339258) を解析中...';
       const reader = new FileReader();
       reader.onload = (event) => {
         const img = new Image();
@@ -141,7 +141,7 @@
           detectedRect = detectCardBorder(img);
           renderView();
           controls.style.display = 'block';
-          statusText.textContent = 'カード枠（#CBD5E1）を検出して切り抜きました！';
+          statusText.textContent = 'カード枠（#CBD5E1 / #339258）を検出して切り抜きました！';
         };
         img.src = event.target.result;
       };
@@ -157,15 +157,26 @@
       ctx.drawImage(img, 0, 0);
       const data = ctx.getImageData(0, 0, w, h).data;
 
-      // #CBD5E1 = RGB(203, 213, 225) と近似グレーを判定
+      // #CBD5E1 = RGB(203, 213, 225) と #339258 = RGB(51, 146, 88) の近似色を判定
       const isTargetBorderPixel = (x, y) => {
         const idx = (y * w + x) * 4;
         const r = data[idx], g = data[idx + 1], b = data[idx + 2];
-        if (r > 235 && g > 240 && b > 245) return false;
-        const dr = Math.abs(r - 203);
-        const dg = Math.abs(g - 213);
-        const db = Math.abs(b - 225);
-        return (dr <= 22 && dg <= 22 && db <= 22) && (b >= r + 6);
+
+        // 1. #CBD5E1 (203, 213, 225) 判定
+        const isGrayBorder = !(r > 235 && g > 240 && b > 245) &&
+          Math.abs(r - 203) <= 22 &&
+          Math.abs(g - 213) <= 22 &&
+          Math.abs(b - 225) <= 22 &&
+          (b >= r + 6);
+
+        // 2. #339258 (51, 146, 88) 判定
+        const isGreenBorder =
+          Math.abs(r - 51) <= 26 &&
+          Math.abs(g - 146) <= 26 &&
+          Math.abs(b - 88) <= 26 &&
+          (g > r + 40 && g > b + 20);
+
+        return isGrayBorder || isGreenBorder;
       };
 
       const scanYStart = Math.floor(h * 0.30);
@@ -233,7 +244,7 @@
       if (topY === null) topY = Math.floor(h * 0.22);
       if (bottomY === null) bottomY = Math.floor(h * 0.72);
 
-      // 枠線（#CBD5E1）の外側に余裕を持たせる（画像幅の約1.8%相当、最低16px）
+      // 枠線の外側に余裕を持たせる（画像幅の約1.8%相当、最低16px）
       const extraMarginX = Math.max(16, Math.round(w * 0.018));
       const extraMarginY = Math.max(18, Math.round(h * 0.010));
 
