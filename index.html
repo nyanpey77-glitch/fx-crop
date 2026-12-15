@@ -82,8 +82,12 @@
       <!-- ボタンを押したときだけ表示するスライダー領域 -->
       <div class="sliders-box" id="slidersBox">
         <div class="slider-row">
-          <span>上下の余白調整</span>
-          <input type="range" id="padY" min="-300" max="300" value="0">
+          <span>上の余白調整</span>
+          <input type="range" id="padTop" min="-300" max="300" value="0">
+        </div>
+        <div class="slider-row">
+          <span>下の余白調整</span>
+          <input type="range" id="padBottom" min="-300" max="300" value="0">
         </div>
         <div class="slider-row">
           <span>左右の余白調整</span>
@@ -108,7 +112,8 @@
     const controls = document.getElementById('controls');
     const slidersBox = document.getElementById('slidersBox');
     const padXInput = document.getElementById('padX');
-    const padYInput = document.getElementById('padY');
+    const padTopInput = document.getElementById('padTop');
+    const padBottomInput = document.getElementById('padBottom');
     const saveBtn = document.getElementById('saveBtn');
     const shareBtn = document.getElementById('shareBtn');
     const debugBtn = document.getElementById('debugBtn');
@@ -133,7 +138,8 @@
     });
 
     padXInput.addEventListener('input', renderView);
-    padYInput.addEventListener('input', renderView);
+    padTopInput.addEventListener('input', renderView);
+    padBottomInput.addEventListener('input', renderView);
 
     function loadImageFile(file) {
       statusText.textContent = 'カード枠線 (#CBD5E1 / #339258) を解析中...';
@@ -143,7 +149,8 @@
         img.onload = () => {
           currentImg = img;
           padXInput.value = 0;
-          padYInput.value = 0;
+          padTopInput.value = 0;
+          padBottomInput.value = 0;
           showDebug = false;
           debugBtn.classList.remove('active');
           debugBtn.textContent = '🔍 検出した縁（赤枠）を確認';
@@ -273,11 +280,15 @@
 
     function getAdjustedRect() {
       const px = parseInt(padXInput.value, 10);
-      const py = parseInt(padYInput.value, 10);
+      const pt = parseInt(padTopInput.value, 10);
+      const pb = parseInt(padBottomInput.value, 10);
+
       const sx = Math.max(0, detectedRect.x - px);
-      const sy = Math.max(0, detectedRect.y - py);
+      const sy = Math.max(0, detectedRect.y - pt);
+      const bottomEdge = Math.min(currentImg.height, detectedRect.y + detectedRect.height + pb);
       const sw = Math.min(currentImg.width - sx, detectedRect.width + px * 2);
-      const sh = Math.min(currentImg.height - sy, detectedRect.height + py * 2);
+      const sh = Math.max(10, bottomEdge - sy);
+
       return { sx, sy, sw, sh };
     }
 
