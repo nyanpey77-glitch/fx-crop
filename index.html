@@ -43,6 +43,8 @@
       width: auto; background: #e2e8f0; color: #334155; font-size: 0.8rem; padding: 8px 14px; border-radius: 20px; box-shadow: none;
     }
     .btn-toggle.active { background: #ef4444; color: white; }
+    /* スライダーエリアは初期非表示 */
+    .sliders-box { display: none; margin-top: 8px; }
     .slider-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; font-size: 0.85rem; }
     .slider-row span { width: 34%; }
     .slider-row input { width: 64%; }
@@ -76,13 +78,17 @@
       <div class="mode-toggle">
         <button class="btn-toggle" id="debugBtn">🔍 検出した縁（赤枠）を確認</button>
       </div>
-      <div class="slider-row">
-        <span>上下の余白調整</span>
-        <input type="range" id="padY" min="-300" max="300" value="0">
-      </div>
-      <div class="slider-row">
-        <span>左右の余白調整</span>
-        <input type="range" id="padX" min="-150" max="150" value="0">
+
+      <!-- ボタンを押したときだけ表示するスライダー領域 -->
+      <div class="sliders-box" id="slidersBox">
+        <div class="slider-row">
+          <span>上下の余白調整</span>
+          <input type="range" id="padY" min="-300" max="300" value="0">
+        </div>
+        <div class="slider-row">
+          <span>左右の余白調整</span>
+          <input type="range" id="padX" min="-150" max="150" value="0">
+        </div>
       </div>
 
       <div class="action-btns">
@@ -100,6 +106,7 @@
     const previewArea = document.getElementById('previewArea');
     const statusText = document.getElementById('statusText');
     const controls = document.getElementById('controls');
+    const slidersBox = document.getElementById('slidersBox');
     const padXInput = document.getElementById('padX');
     const padYInput = document.getElementById('padY');
     const saveBtn = document.getElementById('saveBtn');
@@ -120,6 +127,8 @@
       showDebug = !showDebug;
       debugBtn.classList.toggle('active', showDebug);
       debugBtn.textContent = showDebug ? '✂️ 切り抜き結果に戻す' : '🔍 検出した縁（赤枠）を確認';
+      // 赤枠確認モードのときだけ余白スライダーを表示
+      slidersBox.style.display = showDebug ? 'block' : 'none';
       renderView();
     });
 
@@ -138,6 +147,7 @@
           showDebug = false;
           debugBtn.classList.remove('active');
           debugBtn.textContent = '🔍 検出した縁（赤枠）を確認';
+          slidersBox.style.display = 'none';
           detectedRect = detectCardBorder(img);
           renderView();
           controls.style.display = 'block';
