@@ -49,18 +49,12 @@
     }
     .placeholder { color: #64748b; font-size: 0.9rem; text-align: center; padding: 20px; }
     .controls { margin-top: 14px; display: none; }
-    .mode-toggle { display: flex; justify-content: center; margin-bottom: 10px; }
+    .mode-toggle { display: flex; justify-content: center; margin-bottom: 12px; }
     .btn-toggle {
       width: auto; background: #e2e8f0; color: #334155; font-size: 0.85rem; padding: 9px 16px; border-radius: 20px; box-shadow: none;
     }
     .btn-toggle.active { background: #ef4444; color: white; }
-    /* スライダーエリアは赤枠確認モードのときのみ表示 */
-    .sliders-box { display: none; margin-top: 8px; background: #f8fafc; padding: 10px; border-radius: 10px; border: 1px solid #e2e8f0; }
-    .slider-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-size: 0.82rem; }
-    .slider-row:last-child { margin-bottom: 0; }
-    .slider-row span { width: 32%; font-weight: 600; color: #334155; }
-    .slider-row input { width: 66%; }
-    .action-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+    .action-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
     .btn-save { background: #16a34a; padding: 14px; font-size: 0.95rem; }
     .btn-share { background: #0284c7; padding: 14px; font-size: 0.95rem; }
     .status { font-size: 0.85rem; color: #475569; text-align: center; margin-bottom: 10px; }
@@ -82,7 +76,7 @@
   <div class="status" id="statusText">スクショを選択してください</div>
 
   <div class="card">
-    <div class="drag-hint" id="dragHint">👆 赤枠の中を指で動かすと全体移動／枠の辺を動かすと個別調整できます</div>
+    <div class="drag-hint" id="dragHint">👆 赤枠の中を指で動かすと全体移動／白い丸・枠の辺を動かすと個別調整できます</div>
     <div class="preview-area" id="previewArea">
       <div class="placeholder">ここに切り抜き結果が表示されます</div>
     </div>
@@ -90,26 +84,6 @@
     <div class="controls" id="controls">
       <div class="mode-toggle">
         <button class="btn-toggle" id="debugBtn">🔍 検出した縁（赤枠）を確認</button>
-      </div>
-
-      <!-- 赤枠確認モードのときだけ表示する4辺微調整スライダー -->
-      <div class="sliders-box" id="slidersBox">
-        <div class="slider-row">
-          <span>上の余白調整</span>
-          <input type="range" id="padTop" min="-400" max="400" value="0">
-        </div>
-        <div class="slider-row">
-          <span>下の余白調整</span>
-          <input type="range" id="padBottom" min="-400" max="400" value="0">
-        </div>
-        <div class="slider-row">
-          <span>左の余白調整</span>
-          <input type="range" id="padLeft" min="-200" max="200" value="0">
-        </div>
-        <div class="slider-row">
-          <span>右の余白調整</span>
-          <input type="range" id="padRight" min="-200" max="200" value="0">
-        </div>
       </div>
 
       <div class="action-btns">
@@ -127,12 +101,7 @@
     const previewArea = document.getElementById('previewArea');
     const statusText = document.getElementById('statusText');
     const controls = document.getElementById('controls');
-    const slidersBox = document.getElementById('slidersBox');
     const dragHint = document.getElementById('dragHint');
-    const padTopInput = document.getElementById('padTop');
-    const padBottomInput = document.getElementById('padBottom');
-    const padLeftInput = document.getElementById('padLeft');
-    const padRightInput = document.getElementById('padRight');
     const saveBtn = document.getElementById('saveBtn');
     const shareBtn = document.getElementById('shareBtn');
     const debugBtn = document.getElementById('debugBtn');
@@ -140,11 +109,9 @@
     const outCanvas = document.getElementById('outCanvas');
 
     let currentImg = null;
-    // 現在の切り抜き範囲（画像ピクセル座標）
     let cropRect = null;
     let showDebug = false;
 
-    // ドラッグ操作用
     let dragMode = null; // 'move' | 'top' | 'bottom' | 'left' | 'right'
     let dragStartX = 0;
     let dragStartY = 0;
@@ -158,51 +125,9 @@
       showDebug = !showDebug;
       debugBtn.classList.toggle('active', showDebug);
       debugBtn.textContent = showDebug ? '✂️ 切り抜き結果に戻す' : '🔍 検出した縁（赤枠）を確認';
-      slidersBox.style.display = showDebug ? 'block' : 'none';
       dragHint.style.display = showDebug ? 'block' : 'none';
       renderView();
     });
-
-    function resetSliders() {
-      padTopInput.value = 0;
-      padBottomInput.value = 0;
-      padLeftInput.value = 0;
-      padRightInput.value = 0;
-    }
-
-    // スライダー操作時は基準矩形（dragBaseRect）から四辺を伸縮
-    let sliderBaseRect = null;
-    function syncSliderBase() {
-      sliderBaseRect = { ...cropRect };
-      resetSliders();
-    }
-
-    function applySliders() {
-      if (!currentImg || !sliderBaseRect) return;
-      const pt = parseInt(padTopInput.value, 10);
-      const pb = parseInt(padBottomInput.value, 10);
-      const pl = parseInt(padLeftInput.value, 10);
-      const pr = parseInt(padRightInput.value, 10);
-
-      const minSize = 30;
-      let left = Math.max(0, Math.min(currentImg.width - minSize, sliderBaseRect.x - pl));
-      let top = Math.max(0, Math.min(currentImg.height - minSize, sliderBaseRect.y - pt));
-      let right = Math.min(currentImg.width, Math.max(left + minSize, sliderBaseRect.x + sliderBaseRect.width + pr));
-      let bottom = Math.min(currentImg.height, Math.max(top + minSize, sliderBaseRect.y + sliderBaseRect.height + pb));
-
-      cropRect = {
-        x: left,
-        y: top,
-        width: right - left,
-        height: bottom - top
-      };
-      renderView();
-    }
-
-    padTopInput.addEventListener('input', applySliders);
-    padBottomInput.addEventListener('input', applySliders);
-    padLeftInput.addEventListener('input', applySliders);
-    padRightInput.addEventListener('input', applySliders);
 
     function loadImageFile(file) {
       statusText.textContent = 'カード枠線 (#CBD5E1 / #339258) を解析中...';
@@ -214,13 +139,11 @@
           showDebug = false;
           debugBtn.classList.remove('active');
           debugBtn.textContent = '🔍 検出した縁（赤枠）を確認';
-          slidersBox.style.display = 'none';
           dragHint.style.display = 'none';
           cropRect = detectCardBorder(img);
-          syncSliderBase();
           renderView();
           controls.style.display = 'block';
-          statusText.textContent = 'カード枠を検出して切り抜きました！ズレている場合は「赤枠を確認」で調整できます';
+          statusText.textContent = 'カード枠を検出して切り抜きました！ズレている場合は「赤枠を確認」で指調整できます';
         };
         img.src = event.target.result;
       };
@@ -346,21 +269,19 @@
       const dCtx = canvas.getContext('2d');
       dCtx.drawImage(currentImg, 0, 0);
 
-      // 外側を少し暗くして切り抜き範囲を見やすくする
       dCtx.fillStyle = 'rgba(15, 23, 42, 0.28)';
       dCtx.fillRect(0, 0, canvas.width, cropRect.y);
       dCtx.fillRect(0, cropRect.y + cropRect.height, canvas.width, canvas.height - (cropRect.y + cropRect.height));
       dCtx.fillRect(0, cropRect.y, cropRect.x, cropRect.height);
       dCtx.fillRect(cropRect.x + cropRect.width, cropRect.y, canvas.width - (cropRect.x + cropRect.width), cropRect.height);
 
-      // 赤い外枠
       const lw = Math.max(5, Math.floor(currentImg.width * 0.008));
       dCtx.strokeStyle = '#ef4444';
       dCtx.lineWidth = lw;
       dCtx.strokeRect(cropRect.x, cropRect.y, cropRect.width, cropRect.height);
 
-      // 四辺の真ん中にドラッグ用ハンドル（白い丸＋赤枠）を描画
-      const r = Math.max(14, Math.floor(currentImg.width * 0.022));
+      // 四辺の真ん中に指で掴みやすいハンドル（白い丸＋赤枠）を描画
+      const r = Math.max(18, Math.floor(currentImg.width * 0.026));
       const midX = cropRect.x + cropRect.width / 2;
       const midY = cropRect.y + cropRect.height / 2;
       const handles = [
@@ -374,7 +295,7 @@
         dCtx.arc(hx, hy, r, 0, Math.PI * 2);
         dCtx.fillStyle = '#ffffff';
         dCtx.fill();
-        dCtx.lineWidth = Math.max(3, Math.floor(lw * 0.6));
+        dCtx.lineWidth = Math.max(4, Math.floor(lw * 0.65));
         dCtx.strokeStyle = '#ef4444';
         dCtx.stroke();
       });
@@ -391,7 +312,7 @@
     }
 
     function detectDragTarget(pt, canvas) {
-      const tol = Math.max(36, canvas.width * 0.055);
+      const tol = Math.max(46, canvas.width * 0.07);
       const left = cropRect.x;
       const right = cropRect.x + cropRect.width;
       const top = cropRect.y;
@@ -452,11 +373,8 @@
       };
 
       const onEnd = () => {
-        if (dragMode) {
-          dragMode = null;
-          startRect = null;
-          syncSliderBase();
-        }
+        dragMode = null;
+        startRect = null;
       };
 
       canvas.addEventListener('touchstart', (e) => {
