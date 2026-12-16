@@ -35,19 +35,31 @@
       display: flex; flex-direction: column; align-items: center; justify-content: center;
       overflow: hidden; background: #e2e8f0; position: relative; padding: 8px;
     }
-    .preview-area img { max-width: 100%; height: auto; display: block; border-radius: 6px; box-shadow: 0 2px 8px rgba(0,0,0,0.15); }
+    .preview-area img, .preview-area canvas {
+      max-width: 100%; height: auto; display: block; border-radius: 6px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+    }
+    .preview-area canvas.interactive {
+      touch-action: none;
+      cursor: move;
+    }
+    .drag-hint {
+      font-size: 0.78rem; color: #dc2626; font-weight: bold;
+      text-align: center; margin-bottom: 8px; display: none;
+    }
     .placeholder { color: #64748b; font-size: 0.9rem; text-align: center; padding: 20px; }
     .controls { margin-top: 14px; display: none; }
-    .mode-toggle { display: flex; justify-content: center; margin-bottom: 12px; }
+    .mode-toggle { display: flex; justify-content: center; margin-bottom: 10px; }
     .btn-toggle {
-      width: auto; background: #e2e8f0; color: #334155; font-size: 0.8rem; padding: 8px 14px; border-radius: 20px; box-shadow: none;
+      width: auto; background: #e2e8f0; color: #334155; font-size: 0.85rem; padding: 9px 16px; border-radius: 20px; box-shadow: none;
     }
     .btn-toggle.active { background: #ef4444; color: white; }
-    /* スライダーエリアは初期非表示 */
-    .sliders-box { display: none; margin-top: 8px; }
-    .slider-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; font-size: 0.85rem; }
-    .slider-row span { width: 34%; }
-    .slider-row input { width: 64%; }
+    /* スライダーエリアは赤枠確認モードのときのみ表示 */
+    .sliders-box { display: none; margin-top: 8px; background: #f8fafc; padding: 10px; border-radius: 10px; border: 1px solid #e2e8f0; }
+    .slider-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-size: 0.82rem; }
+    .slider-row:last-child { margin-bottom: 0; }
+    .slider-row span { width: 32%; font-weight: 600; color: #334155; }
+    .slider-row input { width: 66%; }
     .action-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
     .btn-save { background: #16a34a; padding: 14px; font-size: 0.95rem; }
     .btn-share { background: #0284c7; padding: 14px; font-size: 0.95rem; }
@@ -70,6 +82,7 @@
   <div class="status" id="statusText">スクショを選択してください</div>
 
   <div class="card">
+    <div class="drag-hint" id="dragHint">👆 赤枠の中を指で動かすと全体移動／枠の辺を動かすと個別調整できます</div>
     <div class="preview-area" id="previewArea">
       <div class="placeholder">ここに切り抜き結果が表示されます</div>
     </div>
@@ -79,19 +92,23 @@
         <button class="btn-toggle" id="debugBtn">🔍 検出した縁（赤枠）を確認</button>
       </div>
 
-      <!-- ボタンを押したときだけ表示するスライダー領域 -->
+      <!-- 赤枠確認モードのときだけ表示する4辺微調整スライダー -->
       <div class="sliders-box" id="slidersBox">
         <div class="slider-row">
           <span>上の余白調整</span>
-          <input type="range" id="padTop" min="-300" max="300" value="0">
+          <input type="range" id="padTop" min="-400" max="400" value="0">
         </div>
         <div class="slider-row">
           <span>下の余白調整</span>
-          <input type="range" id="padBottom" min="-300" max="300" value="0">
+          <input type="range" id="padBottom" min="-400" max="400" value="0">
         </div>
         <div class="slider-row">
-          <span>左右の余白調整</span>
-          <input type="range" id="padX" min="-150" max="150" value="0">
+          <span>左の余白調整</span>
+          <input type="range" id="padLeft" min="-200" max="200" value="0">
+        </div>
+        <div class="slider-row">
+          <span>右の余白調整</span>
+          <input type="range" id="padRight" min="-200" max="200" value="0">
         </div>
       </div>
 
@@ -111,9 +128,11 @@
     const statusText = document.getElementById('statusText');
     const controls = document.getElementById('controls');
     const slidersBox = document.getElementById('slidersBox');
-    const padXInput = document.getElementById('padX');
+    const dragHint = document.getElementById('dragHint');
     const padTopInput = document.getElementById('padTop');
     const padBottomInput = document.getElementById('padBottom');
+    const padLeftInput = document.getElementById('padLeft');
+    const padRightInput = document.getElementById('padRight');
     const saveBtn = document.getElementById('saveBtn');
     const shareBtn = document.getElementById('shareBtn');
     const debugBtn = document.getElementById('debugBtn');
@@ -121,8 +140,15 @@
     const outCanvas = document.getElementById('outCanvas');
 
     let currentImg = null;
-    let detectedRect = null;
+    // 現在の切り抜き範囲（画像ピクセル座標）
+    let cropRect = null;
     let showDebug = false;
+
+    // ドラッグ操作用
+    let dragMode = null; // 'move' | 'top' | 'bottom' | 'left' | 'right'
+    let dragStartX = 0;
+    let dragStartY = 0;
+    let startRect = null;
 
     fileInput.addEventListener('change', (e) => {
       if (e.target.files && e.target.files[0]) loadImageFile(e.target.files[0]);
@@ -132,14 +158,51 @@
       showDebug = !showDebug;
       debugBtn.classList.toggle('active', showDebug);
       debugBtn.textContent = showDebug ? '✂️ 切り抜き結果に戻す' : '🔍 検出した縁（赤枠）を確認';
-      // 赤枠確認モードのときだけ余白スライダーを表示
       slidersBox.style.display = showDebug ? 'block' : 'none';
+      dragHint.style.display = showDebug ? 'block' : 'none';
       renderView();
     });
 
-    padXInput.addEventListener('input', renderView);
-    padTopInput.addEventListener('input', renderView);
-    padBottomInput.addEventListener('input', renderView);
+    function resetSliders() {
+      padTopInput.value = 0;
+      padBottomInput.value = 0;
+      padLeftInput.value = 0;
+      padRightInput.value = 0;
+    }
+
+    // スライダー操作時は基準矩形（dragBaseRect）から四辺を伸縮
+    let sliderBaseRect = null;
+    function syncSliderBase() {
+      sliderBaseRect = { ...cropRect };
+      resetSliders();
+    }
+
+    function applySliders() {
+      if (!currentImg || !sliderBaseRect) return;
+      const pt = parseInt(padTopInput.value, 10);
+      const pb = parseInt(padBottomInput.value, 10);
+      const pl = parseInt(padLeftInput.value, 10);
+      const pr = parseInt(padRightInput.value, 10);
+
+      const minSize = 30;
+      let left = Math.max(0, Math.min(currentImg.width - minSize, sliderBaseRect.x - pl));
+      let top = Math.max(0, Math.min(currentImg.height - minSize, sliderBaseRect.y - pt));
+      let right = Math.min(currentImg.width, Math.max(left + minSize, sliderBaseRect.x + sliderBaseRect.width + pr));
+      let bottom = Math.min(currentImg.height, Math.max(top + minSize, sliderBaseRect.y + sliderBaseRect.height + pb));
+
+      cropRect = {
+        x: left,
+        y: top,
+        width: right - left,
+        height: bottom - top
+      };
+      renderView();
+    }
+
+    padTopInput.addEventListener('input', applySliders);
+    padBottomInput.addEventListener('input', applySliders);
+    padLeftInput.addEventListener('input', applySliders);
+    padRightInput.addEventListener('input', applySliders);
 
     function loadImageFile(file) {
       statusText.textContent = 'カード枠線 (#CBD5E1 / #339258) を解析中...';
@@ -148,17 +211,16 @@
         const img = new Image();
         img.onload = () => {
           currentImg = img;
-          padXInput.value = 0;
-          padTopInput.value = 0;
-          padBottomInput.value = 0;
           showDebug = false;
           debugBtn.classList.remove('active');
           debugBtn.textContent = '🔍 検出した縁（赤枠）を確認';
           slidersBox.style.display = 'none';
-          detectedRect = detectCardBorder(img);
+          dragHint.style.display = 'none';
+          cropRect = detectCardBorder(img);
+          syncSliderBase();
           renderView();
           controls.style.display = 'block';
-          statusText.textContent = 'カード枠（#CBD5E1 / #339258）を検出して切り抜きました！';
+          statusText.textContent = 'カード枠を検出して切り抜きました！ズレている場合は「赤枠を確認」で調整できます';
         };
         img.src = event.target.result;
       };
@@ -174,19 +236,16 @@
       ctx.drawImage(img, 0, 0);
       const data = ctx.getImageData(0, 0, w, h).data;
 
-      // #CBD5E1 = RGB(203, 213, 225) と #339258 = RGB(51, 146, 88) の近似色を判定
       const isTargetBorderPixel = (x, y) => {
         const idx = (y * w + x) * 4;
         const r = data[idx], g = data[idx + 1], b = data[idx + 2];
 
-        // 1. #CBD5E1 (203, 213, 225) 判定
         const isGrayBorder = !(r > 235 && g > 240 && b > 245) &&
           Math.abs(r - 203) <= 22 &&
           Math.abs(g - 213) <= 22 &&
           Math.abs(b - 225) <= 22 &&
           (b >= r + 6);
 
-        // 2. #339258 (51, 146, 88) 判定
         const isGreenBorder =
           Math.abs(r - 51) <= 26 &&
           Math.abs(g - 146) <= 26 &&
@@ -261,7 +320,6 @@
       if (topY === null) topY = Math.floor(h * 0.22);
       if (bottomY === null) bottomY = Math.floor(h * 0.72);
 
-      // 枠線の外側に余裕を持たせる（画像幅の約1.8%相当、最低16px）
       const extraMarginX = Math.max(16, Math.round(w * 0.018));
       const extraMarginY = Math.max(18, Math.round(h * 0.010));
 
@@ -270,55 +328,177 @@
       const finalW = Math.min(w - finalX, (rightX - leftX) + extraMarginX * 2 + 1);
       const finalH = Math.min(h - finalY, (bottomY - topY) + extraMarginY * 2 + 1);
 
-      return {
-        x: finalX,
-        y: finalY,
-        width: finalW,
-        height: finalH
-      };
+      return { x: finalX, y: finalY, width: finalW, height: finalH };
     }
 
-    function getAdjustedRect() {
-      const px = parseInt(padXInput.value, 10);
-      const pt = parseInt(padTopInput.value, 10);
-      const pb = parseInt(padBottomInput.value, 10);
-
-      const sx = Math.max(0, detectedRect.x - px);
-      const sy = Math.max(0, detectedRect.y - pt);
-      const bottomEdge = Math.min(currentImg.height, detectedRect.y + detectedRect.height + pb);
-      const sw = Math.min(currentImg.width - sx, detectedRect.width + px * 2);
-      const sh = Math.max(10, bottomEdge - sy);
-
-      return { sx, sy, sw, sh };
-    }
-
-    function renderView() {
-      if (!currentImg || !detectedRect) return;
-      const { sx, sy, sw, sh } = getAdjustedRect();
-
+    function updateOutCanvas() {
+      const sx = Math.round(cropRect.x);
+      const sy = Math.round(cropRect.y);
+      const sw = Math.round(cropRect.width);
+      const sh = Math.round(cropRect.height);
       outCanvas.width = sw;
       outCanvas.height = sh;
       const outCtx = outCanvas.getContext('2d');
       outCtx.drawImage(currentImg, sx, sy, sw, sh, 0, 0, sw, sh);
+    }
 
+    function drawDebugOverlay(canvas) {
+      const dCtx = canvas.getContext('2d');
+      dCtx.drawImage(currentImg, 0, 0);
+
+      // 外側を少し暗くして切り抜き範囲を見やすくする
+      dCtx.fillStyle = 'rgba(15, 23, 42, 0.28)';
+      dCtx.fillRect(0, 0, canvas.width, cropRect.y);
+      dCtx.fillRect(0, cropRect.y + cropRect.height, canvas.width, canvas.height - (cropRect.y + cropRect.height));
+      dCtx.fillRect(0, cropRect.y, cropRect.x, cropRect.height);
+      dCtx.fillRect(cropRect.x + cropRect.width, cropRect.y, canvas.width - (cropRect.x + cropRect.width), cropRect.height);
+
+      // 赤い外枠
+      const lw = Math.max(5, Math.floor(currentImg.width * 0.008));
+      dCtx.strokeStyle = '#ef4444';
+      dCtx.lineWidth = lw;
+      dCtx.strokeRect(cropRect.x, cropRect.y, cropRect.width, cropRect.height);
+
+      // 四辺の真ん中にドラッグ用ハンドル（白い丸＋赤枠）を描画
+      const r = Math.max(14, Math.floor(currentImg.width * 0.022));
+      const midX = cropRect.x + cropRect.width / 2;
+      const midY = cropRect.y + cropRect.height / 2;
+      const handles = [
+        [midX, cropRect.y],
+        [midX, cropRect.y + cropRect.height],
+        [cropRect.x, midY],
+        [cropRect.x + cropRect.width, midY]
+      ];
+      handles.forEach(([hx, hy]) => {
+        dCtx.beginPath();
+        dCtx.arc(hx, hy, r, 0, Math.PI * 2);
+        dCtx.fillStyle = '#ffffff';
+        dCtx.fill();
+        dCtx.lineWidth = Math.max(3, Math.floor(lw * 0.6));
+        dCtx.strokeStyle = '#ef4444';
+        dCtx.stroke();
+      });
+    }
+
+    function getCanvasPoint(canvas, clientX, clientY) {
+      const rect = canvas.getBoundingClientRect();
+      const scaleX = canvas.width / rect.width;
+      const scaleY = canvas.height / rect.height;
+      return {
+        x: (clientX - rect.left) * scaleX,
+        y: (clientY - rect.top) * scaleY
+      };
+    }
+
+    function detectDragTarget(pt, canvas) {
+      const tol = Math.max(36, canvas.width * 0.055);
+      const left = cropRect.x;
+      const right = cropRect.x + cropRect.width;
+      const top = cropRect.y;
+      const bottom = cropRect.y + cropRect.height;
+
+      const nearLeft = Math.abs(pt.x - left) <= tol && pt.y >= top - tol && pt.y <= bottom + tol;
+      const nearRight = Math.abs(pt.x - right) <= tol && pt.y >= top - tol && pt.y <= bottom + tol;
+      const nearTop = Math.abs(pt.y - top) <= tol && pt.x >= left - tol && pt.x <= right + tol;
+      const nearBottom = Math.abs(pt.y - bottom) <= tol && pt.x >= left - tol && pt.x <= right + tol;
+
+      if (nearTop) return 'top';
+      if (nearBottom) return 'bottom';
+      if (nearLeft) return 'left';
+      if (nearRight) return 'right';
+      if (pt.x >= left && pt.x <= right && pt.y >= top && pt.y <= bottom) return 'move';
+      return null;
+    }
+
+    function bindInteractiveCanvas(canvas) {
+      const onStart = (clientX, clientY) => {
+        const pt = getCanvasPoint(canvas, clientX, clientY);
+        dragMode = detectDragTarget(pt, canvas);
+        if (!dragMode) return;
+        dragStartX = pt.x;
+        dragStartY = pt.y;
+        startRect = { ...cropRect };
+      };
+
+      const onMove = (clientX, clientY) => {
+        if (!dragMode || !startRect) return;
+        const pt = getCanvasPoint(canvas, clientX, clientY);
+        const dx = pt.x - dragStartX;
+        const dy = pt.y - dragStartY;
+        const minSize = 40;
+
+        if (dragMode === 'move') {
+          let nx = Math.max(0, Math.min(currentImg.width - startRect.width, startRect.x + dx));
+          let ny = Math.max(0, Math.min(currentImg.height - startRect.height, startRect.y + dy));
+          cropRect = { x: nx, y: ny, width: startRect.width, height: startRect.height };
+        } else if (dragMode === 'top') {
+          const bottom = startRect.y + startRect.height;
+          const ny = Math.max(0, Math.min(bottom - minSize, startRect.y + dy));
+          cropRect = { x: startRect.x, y: ny, width: startRect.width, height: bottom - ny };
+        } else if (dragMode === 'bottom') {
+          const nBottom = Math.min(currentImg.height, Math.max(startRect.y + minSize, startRect.y + startRect.height + dy));
+          cropRect = { x: startRect.x, y: startRect.y, width: startRect.width, height: nBottom - startRect.y };
+        } else if (dragMode === 'left') {
+          const right = startRect.x + startRect.width;
+          const nx = Math.max(0, Math.min(right - minSize, startRect.x + dx));
+          cropRect = { x: nx, y: startRect.y, width: right - nx, height: startRect.height };
+        } else if (dragMode === 'right') {
+          const nRight = Math.min(currentImg.width, Math.max(startRect.x + minSize, startRect.x + startRect.width + dx));
+          cropRect = { x: startRect.x, y: startRect.y, width: nRight - startRect.x, height: startRect.height };
+        }
+
+        updateOutCanvas();
+        drawDebugOverlay(canvas);
+      };
+
+      const onEnd = () => {
+        if (dragMode) {
+          dragMode = null;
+          startRect = null;
+          syncSliderBase();
+        }
+      };
+
+      canvas.addEventListener('touchstart', (e) => {
+        if (e.touches.length === 1) {
+          onStart(e.touches[0].clientX, e.touches[0].clientY);
+          if (dragMode) e.preventDefault();
+        }
+      }, { passive: false });
+
+      canvas.addEventListener('touchmove', (e) => {
+        if (dragMode && e.touches.length === 1) {
+          e.preventDefault();
+          onMove(e.touches[0].clientX, e.touches[0].clientY);
+        }
+      }, { passive: false });
+
+      canvas.addEventListener('touchend', onEnd);
+      canvas.addEventListener('touchcancel', onEnd);
+
+      canvas.addEventListener('mousedown', (e) => onStart(e.clientX, e.clientY));
+      window.addEventListener('mousemove', (e) => onMove(e.clientX, e.clientY));
+      window.addEventListener('mouseup', onEnd);
+    }
+
+    function renderView() {
+      if (!currentImg || !cropRect) return;
+      updateOutCanvas();
       previewArea.innerHTML = '';
-      const resultImg = document.createElement('img');
 
       if (showDebug) {
         const debugCanvas = document.createElement('canvas');
+        debugCanvas.className = 'interactive';
         debugCanvas.width = currentImg.width;
         debugCanvas.height = currentImg.height;
-        const dCtx = debugCanvas.getContext('2d');
-        dCtx.drawImage(currentImg, 0, 0);
-        dCtx.strokeStyle = '#ef4444';
-        dCtx.lineWidth = Math.max(4, Math.floor(currentImg.width * 0.008));
-        dCtx.strokeRect(sx, sy, sw, sh);
-        resultImg.src = debugCanvas.toDataURL('image/png');
+        drawDebugOverlay(debugCanvas);
+        bindInteractiveCanvas(debugCanvas);
+        previewArea.appendChild(debugCanvas);
       } else {
+        const resultImg = document.createElement('img');
         resultImg.src = outCanvas.toDataURL('image/png');
+        previewArea.appendChild(resultImg);
       }
-
-      previewArea.appendChild(resultImg);
     }
 
     saveBtn.addEventListener('click', () => {
